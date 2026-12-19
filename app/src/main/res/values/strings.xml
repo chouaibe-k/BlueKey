@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BlueKey</string>
+    <string name="status_disconnected">Disconnected</string>
+    <string name="status_connecting">Connecting...</string>
+    <string name="status_connected">Connected</string>
+    <string name="btn_devices">Devices</string>
+    <string name="btn_pair_pc">Pair New PC</string>
+    <string name="hint_type_text">Type or paste text to send to PC...</string>
+    <string name="btn_send_text">Send</string>
+</resources>
