@@ -141,6 +141,7 @@ class MainActivity : AppCompatActivity(), BluetoothHidService.Listener {
         setupKeyboard()
         setupControls()
         ensurePermissionsAndStart()
+        AppUpdater.checkForUpdates(this)
     }
 
     override fun onDestroy() {
