@@ -200,13 +200,8 @@ class BluetoothHidService : Service() {
             BluetoothHidDevice.SUBCLASS1_KEYBOARD,
             HidDescriptor.KEYBOARD_AND_CONSUMER_DESCRIPTOR
         )
-        val qos = BluetoothHidDeviceAppQosSettings(
-            BluetoothHidDeviceAppQosSettings.SERVICE_BEST_EFFORT,
-            800, 9, 0, 11250,
-            BluetoothHidDeviceAppQosSettings.MAX
-        )
         try {
-            val ok = device.registerApp(sdp, null, qos, hidExecutor, hidCallback)
+            val ok = device.registerApp(sdp, null, null, hidExecutor, hidCallback)
             if (!ok) {
                 notifyError("Failed to register Bluetooth HID profile.")
             }
@@ -214,6 +209,8 @@ class BluetoothHidService : Service() {
             notifyError("Missing BLUETOOTH_CONNECT permission.")
         }
     }
+
+    fun isHidRegistered(): Boolean = isAppRegistered
 
     fun getPairedDevices(): List<BluetoothDevice> {
         val adapter = bluetoothAdapter ?: return emptyList()
@@ -238,7 +235,13 @@ class BluetoothHidService : Service() {
             connectionState = ConnectionState.CONNECTING
             notifyConnectionChanged(ConnectionState.CONNECTING, device)
             updateNotification(ConnectionState.CONNECTING, device)
-            hid.connect(device)
+            val initiated = hid.connect(device)
+            if (!initiated) {
+                connectionState = ConnectionState.DISCONNECTED
+                notifyConnectionChanged(ConnectionState.DISCONNECTED, device)
+                updateNotification(ConnectionState.DISCONNECTED, device)
+                notifyError("Could not connect to ${device.name ?: device.address}. If paired earlier, unpair on both PC & Phone and re-pair while BlueKey is open.")
+            }
         } catch (e: SecurityException) {
             notifyError("Missing Bluetooth connect permission.")
         }

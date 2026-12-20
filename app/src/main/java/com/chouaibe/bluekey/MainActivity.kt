@@ -12,10 +12,13 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -91,6 +94,12 @@ class MainActivity : AppCompatActivity(), BluetoothHidService.Listener {
                 BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
                     refreshDeviceDialogList(scanFinished = true)
                 }
+                BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                    val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                    if (state == BluetoothAdapter.STATE_ON) {
+                        hidService?.initHidProfileIfNeeded()
+                    }
+                }
                 BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
                     val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
@@ -105,7 +114,9 @@ class MainActivity : AppCompatActivity(), BluetoothHidService.Listener {
                             "Paired with ${device.name ?: device.address}! Connecting...",
                             Toast.LENGTH_SHORT
                         ).show()
-                        hidService?.connect(device)
+                        Handler(Looper.getMainLooper()).postDelayed({
+                            hidService?.connect(device)
+                        }, 1500)
                         if (pendingBondDevice?.address == device.address) {
                             pendingBondDevice = null
                         }
@@ -137,11 +148,23 @@ class MainActivity : AppCompatActivity(), BluetoothHidService.Listener {
         setContentView(binding.root)
 
         applySystemBarInsets()
+        applyOrientationLayout(resources.configuration.orientation)
         registerBtReceiver()
         setupKeyboard()
         setupControls()
         ensurePermissionsAndStart()
         AppUpdater.checkForUpdates(this)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyOrientationLayout(newConfig.orientation)
+        keyboardBuilder.render(binding.keyboardContainer, currentMode)
+    }
+
+    private fun applyOrientationLayout(orientation: Int) {
+        val isLandscape = orientation == Configuration.ORIENTATION_LANDSCAPE
+        binding.previewCard.visibility = if (isLandscape) View.GONE else View.VISIBLE
     }
 
     override fun onDestroy() {
@@ -180,6 +203,7 @@ class MainActivity : AppCompatActivity(), BluetoothHidService.Listener {
             addAction(BluetoothDevice.ACTION_FOUND)
             addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
             addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(btReceiver, filter, Context.RECEIVER_EXPORTED)
@@ -359,8 +383,11 @@ class MainActivity : AppCompatActivity(), BluetoothHidService.Listener {
         dialogAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, dialogItems)
         refreshDeviceDialogList()
 
+        val hidReady = hidService?.isHidRegistered() == true
+        val dialogTitle = if (hidReady) "Bluetooth Computers (HID Ready)" else "Bluetooth Computers (HID Not Ready)"
+
         activeDeviceDialog = AlertDialog.Builder(this)
-            .setTitle("Bluetooth Computers")
+            .setTitle(dialogTitle)
             .setAdapter(dialogAdapter) { _, which ->
                 val target = dialogDeviceRefs.getOrNull(which)
                 val svc = hidService
