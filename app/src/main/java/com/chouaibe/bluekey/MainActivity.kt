@@ -5,9 +5,11 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.graphics.drawable.GradientDrawable
@@ -17,11 +19,14 @@ import android.os.IBinder
 import android.provider.Settings
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.widget.ArrayAdapter
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.chouaibe.bluekey.databinding.ActivityMainBinding
 import com.chouaibe.bluekey.hid.BluetoothHidService
 import com.chouaibe.bluekey.ui.KeyboardBuilder
@@ -35,11 +40,24 @@ class MainActivity : AppCompatActivity(), BluetoothHidService.Listener {
     private var serviceBound = false
     private var currentMode = KeyboardBuilder.Mode.QWERTY
 
+    // Active discovery state for Devices dialog
+    private val discoveredDevices = mutableListOf<BluetoothDevice>()
+    private val dialogItems = mutableListOf<String>()
+    private val dialogDeviceRefs = mutableListOf<BluetoothDevice?>()
+    private var dialogAdapter: ArrayAdapter<String>? = null
+    private var activeDeviceDialog: AlertDialog? = null
+    private var pendingBondDevice: BluetoothDevice? = null
+    private var receiverRegistered = false
+
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
-        val allGranted = results.values.all { it }
-        if (allGranted) {
+        val btGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            results[Manifest.permission.BLUETOOTH_CONNECT] == true
+        } else {
+            true
+        }
+        if (btGranted) {
             startAndBindHidService()
         } else {
             Toast.makeText(
@@ -47,6 +65,54 @@ class MainActivity : AppCompatActivity(), BluetoothHidService.Listener {
                 "Bluetooth permissions are required to act as a wireless keyboard.",
                 Toast.LENGTH_LONG
             ).show()
+        }
+    }
+
+    private val btReceiver = object : BroadcastReceiver() {
+        @SuppressLint("MissingPermission")
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                BluetoothDevice.ACTION_FOUND -> {
+                    val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                    }
+                    if (device != null && discoveredDevices.none { it.address == device.address }) {
+                        // Only list devices that have a name or are not already in paired list
+                        val alreadyPaired = hidService?.getPairedDevices()?.any { it.address == device.address } == true
+                        if (!alreadyPaired && !device.name.isNullOrBlank()) {
+                            discoveredDevices.add(device)
+                            refreshDeviceDialogList()
+                        }
+                    }
+                }
+                BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
+                    refreshDeviceDialogList(scanFinished = true)
+                }
+                BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
+                    val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                    }
+                    val bondState = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
+                    if (device != null && bondState == BluetoothDevice.BOND_BONDED) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Paired with ${device.name ?: device.address}! Connecting...",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        hidService?.connect(device)
+                        if (pendingBondDevice?.address == device.address) {
+                            pendingBondDevice = null
+                        }
+                        refreshDeviceDialogList()
+                    }
+                }
+            }
         }
     }
 
@@ -70,6 +136,8 @@ class MainActivity : AppCompatActivity(), BluetoothHidService.Listener {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        applySystemBarInsets()
+        registerBtReceiver()
         setupKeyboard()
         setupControls()
         ensurePermissionsAndStart()
@@ -77,6 +145,10 @@ class MainActivity : AppCompatActivity(), BluetoothHidService.Listener {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (receiverRegistered) {
+            unregisterReceiver(btReceiver)
+            receiverRegistered = false
+        }
         if (serviceBound) {
             hidService?.removeListener(this)
             unbindService(serviceConnection)
@@ -84,12 +156,45 @@ class MainActivity : AppCompatActivity(), BluetoothHidService.Listener {
         }
     }
 
+    private fun applySystemBarInsets() {
+        val baseLeft = binding.rootLayout.paddingLeft
+        val baseTop = binding.rootLayout.paddingTop
+        val baseRight = binding.rootLayout.paddingRight
+        val baseBottom = binding.rootLayout.paddingBottom
+
+        ViewCompat.setOnApplyWindowInsetsListener(binding.rootLayout) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(
+                baseLeft + bars.left,
+                baseTop + bars.top,
+                baseRight + bars.right,
+                baseBottom + bars.bottom
+            )
+            insets
+        }
+    }
+
+    private fun registerBtReceiver() {
+        val filter = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_FOUND)
+            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
+            addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(btReceiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(btReceiver, filter)
+        }
+        receiverRegistered = true
+    }
+
     private fun setupKeyboard() {
         keyboardBuilder = KeyboardBuilder(
             context = this,
-            onKeyTap = { modifier, usageId ->
+            onKeyTap = { modifier, usageId, previewLabel ->
                 if (ensureConnectedToast()) {
                     hidService?.sendKeyPress(modifier, usageId)
+                    appendPreview(previewLabel)
                 }
             },
             onConsumerTap = { usageId ->
@@ -97,13 +202,27 @@ class MainActivity : AppCompatActivity(), BluetoothHidService.Listener {
                     hidService?.sendConsumerKey(usageId)
                 }
             },
-            onComboTap = { modifier, usageId ->
+            onComboTap = { modifier, usageId, previewLabel ->
                 if (ensureConnectedToast()) {
                     hidService?.sendKeyPress(modifier, usageId)
+                    appendPreview(previewLabel)
                 }
             }
         )
         selectMode(KeyboardBuilder.Mode.QWERTY)
+    }
+
+    private fun appendPreview(label: String?) {
+        if (label == null) return
+        val current = binding.tvTypedPreview.text.toString()
+        if (label == "\b") {
+            if (current.isNotEmpty()) {
+                binding.tvTypedPreview.text = current.dropLast(1)
+            }
+        } else {
+            val next = current + label
+            binding.tvTypedPreview.text = if (next.length > 300) next.takeLast(300) else next
+        }
     }
 
     private fun setupControls() {
@@ -113,6 +232,10 @@ class MainActivity : AppCompatActivity(), BluetoothHidService.Listener {
 
         binding.btnSendText.setOnClickListener {
             sendQuickText()
+        }
+
+        binding.btnClearLog.setOnClickListener {
+            binding.tvTypedPreview.text = ""
         }
 
         binding.etQuickText.setOnEditorActionListener { _, actionId, _ ->
@@ -134,6 +257,7 @@ class MainActivity : AppCompatActivity(), BluetoothHidService.Listener {
         if (text.isEmpty()) return
         if (!ensureConnectedToast()) return
         hidService?.sendText(text)
+        appendPreview(text)
         binding.etQuickText.text?.clear()
     }
 
@@ -184,6 +308,9 @@ class MainActivity : AppCompatActivity(), BluetoothHidService.Listener {
                 needed.add(Manifest.permission.BLUETOOTH_SCAN)
             }
         }
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 needed.add(Manifest.permission.POST_NOTIFICATIONS)
@@ -220,41 +347,38 @@ class MainActivity : AppCompatActivity(), BluetoothHidService.Listener {
             return
         }
 
-        val svc = hidService
-        val paired = svc?.getPairedDevices().orEmpty()
-        val connected = svc?.getConnectedDevice()
-
-        val items = mutableListOf<String>()
-        val devices = mutableListOf<BluetoothDevice?>()
-
-        if (connected != null) {
-            items.add("Disconnect from ${connected.name ?: connected.address}")
-            devices.add(null)
+        discoveredDevices.clear()
+        try {
+            if (adapter.isDiscovering) adapter.cancelDiscovery()
+            adapter.startDiscovery()
+        } catch (_: SecurityException) {
+            Toast.makeText(this, "Grant Location/Nearby Devices permission to scan for PCs.", Toast.LENGTH_SHORT).show()
         }
 
-        for (d in paired) {
-            val suffix = if (d.address == connected?.address) " (Connected)" else ""
-            items.add("${d.name ?: "Unknown Device"}$suffix\n${d.address}")
-            devices.add(d)
-        }
+        dialogAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, dialogItems)
+        refreshDeviceDialogList()
 
-        if (paired.isEmpty()) {
-            items.add("No paired computers found")
-            devices.add(null)
-        }
-
-        AlertDialog.Builder(this)
+        activeDeviceDialog = AlertDialog.Builder(this)
             .setTitle("Bluetooth Computers")
-            .setItems(items.toTypedArray()) { _, which ->
-                val target = devices.getOrNull(which)
+            .setAdapter(dialogAdapter) { _, which ->
+                val target = dialogDeviceRefs.getOrNull(which)
+                val svc = hidService
+                val connected = svc?.getConnectedDevice()
                 if (which == 0 && connected != null && target == null) {
-                    svc?.disconnect()
+                    svc.disconnect()
                 } else if (target != null) {
-                    svc?.connect(target)
+                    try { if (adapter.isDiscovering) adapter.cancelDiscovery() } catch (_: Exception) {}
+                    if (target.bondState == BluetoothDevice.BOND_BONDED) {
+                        svc?.connect(target)
+                    } else {
+                        pendingBondDevice = target
+                        Toast.makeText(this, "Pairing with ${target.name ?: target.address}...", Toast.LENGTH_SHORT).show()
+                        target.createBond()
+                    }
                 }
             }
-            .setNeutralButton("Pair New PC") { _, _ ->
-                // Make phone discoverable so PC can pair, and open Bluetooth settings
+            .setNeutralButton("Discoverable (PC Pair)") { _, _ ->
+                // Makes phone visible so Windows (Dell OptiPlex 3000) can find it via Add Device -> Bluetooth
                 try {
                     val discoverIntent = Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).apply {
                         putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 300)
@@ -267,8 +391,52 @@ class MainActivity : AppCompatActivity(), BluetoothHidService.Listener {
             .setPositiveButton("BT Settings") { _, _ ->
                 startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
             }
-            .setNegativeButton("Close", null)
+            .setNegativeButton("Close") { _, _ ->
+                try { if (adapter.isDiscovering) adapter.cancelDiscovery() } catch (_: Exception) {}
+            }
+            .setOnDismissListener {
+                try { if (adapter.isDiscovering) adapter.cancelDiscovery() } catch (_: Exception) {}
+                activeDeviceDialog = null
+            }
             .show()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun refreshDeviceDialogList(scanFinished: Boolean = false) {
+        val svc = hidService
+        val paired = svc?.getPairedDevices().orEmpty()
+        val connected = svc?.getConnectedDevice()
+
+        dialogItems.clear()
+        dialogDeviceRefs.clear()
+
+        if (connected != null) {
+            dialogItems.add("Disconnect from ${connected.name ?: connected.address}")
+            dialogDeviceRefs.add(null)
+        }
+
+        if (paired.isNotEmpty()) {
+            for (d in paired) {
+                val suffix = if (d.address == connected?.address) " (Connected)" else " (Paired)"
+                dialogItems.add("${d.name ?: "Unknown Device"}$suffix\n${d.address}")
+                dialogDeviceRefs.add(d)
+            }
+        }
+
+        if (discoveredDevices.isNotEmpty()) {
+            for (d in discoveredDevices) {
+                dialogItems.add("${d.name ?: "Nearby PC"} (Tap to Pair)\n${d.address}")
+                dialogDeviceRefs.add(d)
+            }
+        } else if (!scanFinished) {
+            dialogItems.add("Scanning for nearby PCs...\nTip: On your Dell OptiPlex, open Windows Bluetooth Settings -> Add device -> Bluetooth")
+            dialogDeviceRefs.add(null)
+        } else if (paired.isEmpty()) {
+            dialogItems.add("No PCs found.\nTap 'Discoverable (PC Pair)' below and add from Windows Bluetooth settings.")
+            dialogDeviceRefs.add(null)
+        }
+
+        dialogAdapter?.notifyDataSetChanged()
     }
 
     // ==========================================

@@ -16,13 +16,14 @@ import com.chouaibe.bluekey.hid.HidKeyMap
 
 class KeyboardBuilder(
     private val context: Context,
-    private val onKeyTap: (modifier: Int, usageId: Int) -> Unit,
+    private val onKeyTap: (modifier: Int, usageId: Int, previewLabel: String?) -> Unit,
     private val onConsumerTap: (usageId: Int) -> Unit,
-    private val onComboTap: (modifier: Int, usageId: Int) -> Unit
+    private val onComboTap: (modifier: Int, usageId: Int, previewLabel: String?) -> Unit
 ) {
 
     enum class Mode {
         QWERTY,
+        SYMBOLS,
         FN_NAV,
         MEDIA_MACROS
     }
@@ -66,298 +67,396 @@ class KeyboardBuilder(
 
         when (mode) {
             Mode.QWERTY -> renderQwerty(container)
+            Mode.SYMBOLS -> renderSymbols(container)
             Mode.FN_NAV -> renderFnNav(container)
             Mode.MEDIA_MACROS -> renderMediaMacros(container)
         }
     }
 
-    private fun renderQwerty(container: LinearLayout) {
-        // Row 0: Esc, Tab, 1..0 or !..)
-        val numLabels = if (shiftLatched) {
-            listOf("!", "@", "#", "$", "%", "^", "&", "*", "(", ")")
-        } else {
-            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
-        }
-        val numCodes = listOf(0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27)
-        container.addView(buildRow { row ->
-            numLabels.forEachIndexed { idx, label ->
-                row.addView(createKeyButton(label, weight = 1f) {
-                    val mod = currentModifierMask()
-                    onKeyTap(mod, numCodes[idx])
-                    clearOneShotModifiers()
-                })
-            }
-        })
-
-        // Row 1: Q W E R T Y U I O P
-        val row1 = "QWERTYUIOP"
-        container.addView(buildRow { row ->
-            row1.forEach { ch ->
-                val label = if (shiftLatched) ch.toString() else ch.lowercaseChar().toString()
-                val stroke = HidKeyMap.fromChar(ch.lowercaseChar())!!
-                row.addView(createKeyButton(label, weight = 1f) {
-                    val mod = currentModifierMask()
-                    onKeyTap(mod, stroke.usageId)
-                    clearOneShotModifiers()
-                })
-            }
-        })
-
-        // Row 2: A S D F G H J K L + Backspace
-        val row2 = "ASDFGHJKL"
-        container.addView(buildRow { row ->
-            row2.forEach { ch ->
-                val label = if (shiftLatched) ch.toString() else ch.lowercaseChar().toString()
-                val stroke = HidKeyMap.fromChar(ch.lowercaseChar())!!
-                row.addView(createKeyButton(label, weight = 1f) {
-                    val mod = currentModifierMask()
-                    onKeyTap(mod, stroke.usageId)
-                    clearOneShotModifiers()
-                })
-            }
-            row.addView(createKeyButton("⌫", weight = 1.4f, isSpecial = true) {
-                onKeyTap(currentModifierMask(), HidKeyMap.KEY_BACKSPACE)
+    private fun renderModifierStrip(container: LinearLayout) {
+        // Compact 36dp PC modifier + arrow strip above the Gboard-style keyboard
+        container.addView(buildRow(heightDp = 36) { row ->
+            row.addView(createKeyButton("Ctrl", weight = 1.1f, isSpecial = true, isActive = ctrlLatched, fontSizeSp = 12f) {
+                ctrlLatched = !ctrlLatched
+                render(container, currentMode)
+            })
+            row.addView(createKeyButton("Win", weight = 1.0f, isSpecial = true, isActive = winLatched, fontSizeSp = 12f) {
+                winLatched = !winLatched
+                render(container, currentMode)
+            })
+            row.addView(createKeyButton("Alt", weight = 1.0f, isSpecial = true, isActive = altLatched, fontSizeSp = 12f) {
+                altLatched = !altLatched
+                render(container, currentMode)
+            })
+            row.addView(createKeyButton("Tab", weight = 1.0f, isSpecial = true, fontSizeSp = 12f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_TAB, "\t")
+                clearOneShotModifiers()
+            })
+            row.addView(createKeyButton("Esc", weight = 1.0f, isSpecial = true, fontSizeSp = 12f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_ESC, null)
+                clearOneShotModifiers()
+            })
+            row.addView(createKeyButton("◀", weight = 0.85f, isSpecial = true, fontSizeSp = 12f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_LEFT, null)
+                clearOneShotModifiers()
+            })
+            row.addView(createKeyButton("▲", weight = 0.85f, isSpecial = true, fontSizeSp = 12f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_UP, null)
+                clearOneShotModifiers()
+            })
+            row.addView(createKeyButton("▼", weight = 0.85f, isSpecial = true, fontSizeSp = 12f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_DOWN, null)
+                clearOneShotModifiers()
+            })
+            row.addView(createKeyButton("▶", weight = 0.85f, isSpecial = true, fontSizeSp = 12f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_RIGHT, null)
                 clearOneShotModifiers()
             })
         })
+    }
 
-        // Row 3: Shift + Z X C V B N M , . + Enter
+    private fun renderQwerty(container: LinearLayout) {
+        renderModifierStrip(container)
+
+        // Row 1: 1 2 3 4 5 6 7 8 9 0 (Gboard style)
+        val numCodes = listOf(0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27)
+        val numLabels = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+        container.addView(buildRow(heightDp = 46) { row ->
+            numLabels.forEachIndexed { idx, label ->
+                row.addView(createKeyButton(label, weight = 1f, fontSizeSp = 18f) {
+                    onKeyTap(currentModifierMask(), numCodes[idx], label)
+                    clearOneShotModifiers()
+                })
+            }
+        })
+
+        // Row 2: Q W E R T Y U I O P
+        val row1 = "QWERTYUIOP"
+        container.addView(buildRow(heightDp = 50) { row ->
+            row1.forEach { ch ->
+                val label = if (shiftLatched) ch.toString() else ch.lowercaseChar().toString()
+                val stroke = HidKeyMap.fromChar(ch.lowercaseChar())!!
+                row.addView(createKeyButton(label, weight = 1f, fontSizeSp = 20f) {
+                    onKeyTap(currentModifierMask(), stroke.usageId, label)
+                    clearOneShotModifiers()
+                })
+            }
+        })
+
+        // Row 3: A S D F G H J K L (inset 0.5f on each side like Gboard)
+        val row2 = "ASDFGHJKL"
+        container.addView(buildRow(heightDp = 50) { row ->
+            row.addView(spacer(0.5f))
+            row2.forEach { ch ->
+                val label = if (shiftLatched) ch.toString() else ch.lowercaseChar().toString()
+                val stroke = HidKeyMap.fromChar(ch.lowercaseChar())!!
+                row.addView(createKeyButton(label, weight = 1f, fontSizeSp = 20f) {
+                    onKeyTap(currentModifierMask(), stroke.usageId, label)
+                    clearOneShotModifiers()
+                })
+            }
+            row.addView(spacer(0.5f))
+        })
+
+        // Row 4: Shift (1.5f) + Z X C V B N M + Backspace (1.5f)
         val row3 = "ZXCVBNM"
-        container.addView(buildRow { row ->
-            row.addView(createKeyButton("⇧", weight = 1.4f, isSpecial = true, isActive = shiftLatched) {
+        container.addView(buildRow(heightDp = 50) { row ->
+            row.addView(createKeyButton("⇧", weight = 1.5f, isSpecial = true, isActive = shiftLatched, fontSizeSp = 20f) {
                 shiftLatched = !shiftLatched
                 render(container, Mode.QWERTY)
             })
             row3.forEach { ch ->
                 val label = if (shiftLatched) ch.toString() else ch.lowercaseChar().toString()
                 val stroke = HidKeyMap.fromChar(ch.lowercaseChar())!!
-                row.addView(createKeyButton(label, weight = 1f) {
-                    val mod = currentModifierMask()
-                    onKeyTap(mod, stroke.usageId)
+                row.addView(createKeyButton(label, weight = 1f, fontSizeSp = 20f) {
+                    onKeyTap(currentModifierMask(), stroke.usageId, label)
                     clearOneShotModifiers()
                 })
             }
-            val commaLabel = if (shiftLatched) "<" else ","
-            val dotLabel = if (shiftLatched) ">" else "."
-            row.addView(createKeyButton(commaLabel, weight = 0.9f) {
-                onKeyTap(currentModifierMask(), 0x36)
-                clearOneShotModifiers()
-            })
-            row.addView(createKeyButton(dotLabel, weight = 0.9f) {
-                onKeyTap(currentModifierMask(), 0x37)
-                clearOneShotModifiers()
-            })
-            row.addView(createKeyButton("⏎", weight = 1.5f, isSpecial = true) {
-                onKeyTap(currentModifierMask(), HidKeyMap.KEY_ENTER)
+            row.addView(createKeyButton("⌫", weight = 1.5f, isSpecial = true, fontSizeSp = 19f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_BACKSPACE, "\b")
                 clearOneShotModifiers()
             })
         })
 
-        // Row 4: Symbols / Quick Punctuation: - = [ ] \ ; ' / `
-        val symLabels = if (shiftLatched) {
-            listOf("_", "+", "{", "}", "|", ":", "\"", "?", "~")
-        } else {
-            listOf("-", "=", "[", "]", "\\", ";", "'", "/", "`")
-        }
-        val symCodes = listOf(0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x33, 0x34, 0x38, 0x35)
-        container.addView(buildRow { row ->
-            symLabels.forEachIndexed { idx, label ->
-                row.addView(createKeyButton(label, weight = 1f, isSpecial = true) {
-                    onKeyTap(currentModifierMask(), symCodes[idx])
+        // Row 5: ?123 | , | Space | . | Enter (Gboard bottom row!)
+        container.addView(buildRow(heightDp = 50) { row ->
+            row.addView(createKeyButton("?123", weight = 1.5f, isSpecial = true, fontSizeSp = 14f) {
+                render(container, Mode.SYMBOLS)
+            })
+            row.addView(createKeyButton(",", weight = 1f, isSpecial = true, fontSizeSp = 20f) {
+                onKeyTap(currentModifierMask(), 0x36, ",")
+                clearOneShotModifiers()
+            })
+            row.addView(createKeyButton("Space", weight = 4.2f, fontSizeSp = 14f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_SPACE, " ")
+                clearOneShotModifiers()
+            })
+            row.addView(createKeyButton(".", weight = 1f, isSpecial = true, fontSizeSp = 20f) {
+                onKeyTap(currentModifierMask(), 0x37, ".")
+                clearOneShotModifiers()
+            })
+            row.addView(createKeyButton("⏎", weight = 1.6f, isSpecial = true, isAccentAction = true, fontSizeSp = 20f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_ENTER, "\n")
+                clearOneShotModifiers()
+            })
+        })
+    }
+
+    private fun renderSymbols(container: LinearLayout) {
+        renderModifierStrip(container)
+
+        // Row 1: 1-0
+        val numCodes = listOf(0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27)
+        val numLabels = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+        container.addView(buildRow(heightDp = 46) { row ->
+            numLabels.forEachIndexed { idx, label ->
+                row.addView(createKeyButton(label, weight = 1f, fontSizeSp = 18f) {
+                    onKeyTap(currentModifierMask(), numCodes[idx], label)
                     clearOneShotModifiers()
                 })
             }
         })
 
-        // Row 5: Bottom Modifiers + Space + Arrows
-        container.addView(buildRow { row ->
-            row.addView(createKeyButton("Ctrl", weight = 1.15f, isSpecial = true, isActive = ctrlLatched) {
-                ctrlLatched = !ctrlLatched
-                render(container, Mode.QWERTY)
-            })
-            row.addView(createKeyButton("Win", weight = 1.1f, isSpecial = true, isActive = winLatched) {
-                winLatched = !winLatched
-                render(container, Mode.QWERTY)
-            })
-            row.addView(createKeyButton("Alt", weight = 1.1f, isSpecial = true, isActive = altLatched) {
-                altLatched = !altLatched
-                render(container, Mode.QWERTY)
-            })
-            row.addView(createKeyButton("Space", weight = 3.2f) {
-                onKeyTap(currentModifierMask(), HidKeyMap.KEY_SPACE)
+        // Row 2: @ # $ _ & - + ( ) /
+        val symRow2 = listOf(
+            "@" to HidKeyMap.fromChar('@')!!,
+            "#" to HidKeyMap.fromChar('#')!!,
+            "$" to HidKeyMap.fromChar('$')!!,
+            "_" to HidKeyMap.fromChar('_')!!,
+            "&" to HidKeyMap.fromChar('&')!!,
+            "-" to HidKeyMap.fromChar('-')!!,
+            "+" to HidKeyMap.fromChar('+')!!,
+            "(" to HidKeyMap.fromChar('(')!!,
+            ")" to HidKeyMap.fromChar(')')!!,
+            "/" to HidKeyMap.fromChar('/')!!
+        )
+        container.addView(buildRow(heightDp = 50) { row ->
+            symRow2.forEach { (lbl, stroke) ->
+                row.addView(createKeyButton(lbl, weight = 1f, fontSizeSp = 18f) {
+                    onKeyTap(currentModifierMask() or stroke.modifier, stroke.usageId, lbl)
+                    clearOneShotModifiers()
+                })
+            }
+        })
+
+        // Row 3: * " ' : ; ! ? = % \
+        val symRow3 = listOf(
+            "*" to HidKeyMap.fromChar('*')!!,
+            "\"" to HidKeyMap.fromChar('"')!!,
+            "'" to HidKeyMap.fromChar('\'')!!,
+            ":" to HidKeyMap.fromChar(':')!!,
+            ";" to HidKeyMap.fromChar(';')!!,
+            "!" to HidKeyMap.fromChar('!')!!,
+            "?" to HidKeyMap.fromChar('?')!!,
+            "=" to HidKeyMap.fromChar('=')!!,
+            "%" to HidKeyMap.fromChar('%')!!,
+            "\\" to HidKeyMap.fromChar('\\')!!
+        )
+        container.addView(buildRow(heightDp = 50) { row ->
+            symRow3.forEach { (lbl, stroke) ->
+                row.addView(createKeyButton(lbl, weight = 1f, fontSizeSp = 18f) {
+                    onKeyTap(currentModifierMask() or stroke.modifier, stroke.usageId, lbl)
+                    clearOneShotModifiers()
+                })
+            }
+        })
+
+        // Row 4: ~ ` [ ] { } < > ^ + Backspace
+        val symRow4 = listOf(
+            "~" to HidKeyMap.fromChar('~')!!,
+            "`" to HidKeyMap.fromChar('`')!!,
+            "[" to HidKeyMap.fromChar('[')!!,
+            "]" to HidKeyMap.fromChar(']')!!,
+            "{" to HidKeyMap.fromChar('{')!!,
+            "}" to HidKeyMap.fromChar('}')!!,
+            "<" to HidKeyMap.fromChar('<')!!,
+            ">" to HidKeyMap.fromChar('>')!!,
+            "^" to HidKeyMap.fromChar('^')!!
+        )
+        container.addView(buildRow(heightDp = 50) { row ->
+            symRow4.forEach { (lbl, stroke) ->
+                row.addView(createKeyButton(lbl, weight = 1f, fontSizeSp = 17f) {
+                    onKeyTap(currentModifierMask() or stroke.modifier, stroke.usageId, lbl)
+                    clearOneShotModifiers()
+                })
+            }
+            row.addView(createKeyButton("⌫", weight = 1.5f, isSpecial = true, fontSizeSp = 19f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_BACKSPACE, "\b")
                 clearOneShotModifiers()
             })
-            row.addView(createKeyButton("Tab", weight = 1.1f, isSpecial = true) {
-                onKeyTap(currentModifierMask(), HidKeyMap.KEY_TAB)
+        })
+
+        // Row 5: ABC | , | Space | . | Enter
+        container.addView(buildRow(heightDp = 50) { row ->
+            row.addView(createKeyButton("ABC", weight = 1.5f, isSpecial = true, fontSizeSp = 14f) {
+                render(container, Mode.QWERTY)
+            })
+            row.addView(createKeyButton(",", weight = 1f, isSpecial = true, fontSizeSp = 20f) {
+                onKeyTap(currentModifierMask(), 0x36, ",")
                 clearOneShotModifiers()
             })
-            row.addView(createKeyButton("Esc", weight = 1.1f, isSpecial = true) {
-                onKeyTap(currentModifierMask(), HidKeyMap.KEY_ESC)
+            row.addView(createKeyButton("Space", weight = 4.2f, fontSizeSp = 14f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_SPACE, " ")
+                clearOneShotModifiers()
+            })
+            row.addView(createKeyButton(".", weight = 1f, isSpecial = true, fontSizeSp = 20f) {
+                onKeyTap(currentModifierMask(), 0x37, ".")
+                clearOneShotModifiers()
+            })
+            row.addView(createKeyButton("⏎", weight = 1.6f, isSpecial = true, isAccentAction = true, fontSizeSp = 20f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_ENTER, "\n")
                 clearOneShotModifiers()
             })
         })
     }
 
     private fun renderFnNav(container: LinearLayout) {
-        // Row 1: F1 - F6
-        container.addView(buildRow { row ->
+        container.addView(buildRow(heightDp = 48) { row ->
             for (i in 1..6) {
                 val code = HidKeyMap.KEY_F1 + (i - 1)
-                row.addView(createKeyButton("F$i", weight = 1f) {
-                    onKeyTap(currentModifierMask(), code)
+                row.addView(createKeyButton("F$i", weight = 1f, fontSizeSp = 14f) {
+                    onKeyTap(currentModifierMask(), code, null)
                     clearOneShotModifiers()
                 })
             }
         })
-        // Row 2: F7 - F12
-        container.addView(buildRow { row ->
+        container.addView(buildRow(heightDp = 48) { row ->
             for (i in 7..12) {
                 val code = HidKeyMap.KEY_F1 + (i - 1)
-                row.addView(createKeyButton("F$i", weight = 1f) {
-                    onKeyTap(currentModifierMask(), code)
+                row.addView(createKeyButton("F$i", weight = 1f, fontSizeSp = 14f) {
+                    onKeyTap(currentModifierMask(), code, null)
                     clearOneShotModifiers()
                 })
             }
         })
-        // Row 3: Esc, Ins, Home, PgUp, PrtSc
-        container.addView(buildRow { row ->
-            row.addView(createKeyButton("Esc", weight = 1f, isSpecial = true) {
-                onKeyTap(currentModifierMask(), HidKeyMap.KEY_ESC)
+        container.addView(buildRow(heightDp = 48) { row ->
+            row.addView(createKeyButton("Esc", weight = 1f, isSpecial = true, fontSizeSp = 13f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_ESC, null)
             })
-            row.addView(createKeyButton("Ins", weight = 1f, isSpecial = true) {
-                onKeyTap(currentModifierMask(), HidKeyMap.KEY_INSERT)
+            row.addView(createKeyButton("Ins", weight = 1f, isSpecial = true, fontSizeSp = 13f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_INSERT, null)
             })
-            row.addView(createKeyButton("Home", weight = 1f, isSpecial = true) {
-                onKeyTap(currentModifierMask(), HidKeyMap.KEY_HOME)
+            row.addView(createKeyButton("Home", weight = 1f, isSpecial = true, fontSizeSp = 13f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_HOME, null)
             })
-            row.addView(createKeyButton("PgUp", weight = 1f, isSpecial = true) {
-                onKeyTap(currentModifierMask(), HidKeyMap.KEY_PAGE_UP)
+            row.addView(createKeyButton("PgUp", weight = 1f, isSpecial = true, fontSizeSp = 13f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_PAGE_UP, null)
             })
-            row.addView(createKeyButton("PrtSc", weight = 1f, isSpecial = true) {
-                onKeyTap(currentModifierMask(), HidKeyMap.KEY_PRINT_SCREEN)
-            })
-        })
-        // Row 4: Tab, Del, End, PgDn, Caps
-        container.addView(buildRow { row ->
-            row.addView(createKeyButton("Tab", weight = 1f, isSpecial = true) {
-                onKeyTap(currentModifierMask(), HidKeyMap.KEY_TAB)
-            })
-            row.addView(createKeyButton("Del", weight = 1f, isSpecial = true) {
-                onKeyTap(currentModifierMask(), HidKeyMap.KEY_DELETE)
-            })
-            row.addView(createKeyButton("End", weight = 1f, isSpecial = true) {
-                onKeyTap(currentModifierMask(), HidKeyMap.KEY_END)
-            })
-            row.addView(createKeyButton("PgDn", weight = 1f, isSpecial = true) {
-                onKeyTap(currentModifierMask(), HidKeyMap.KEY_PAGE_DOWN)
-            })
-            row.addView(createKeyButton("Caps", weight = 1f, isSpecial = true) {
-                onKeyTap(HidKeyMap.MOD_NONE, HidKeyMap.KEY_CAPS_LOCK)
+            row.addView(createKeyButton("PrtSc", weight = 1f, isSpecial = true, fontSizeSp = 13f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_PRINT_SCREEN, null)
             })
         })
-        // Row 5: Up Arrow centered
-        container.addView(buildRow { row ->
-            row.addView(View(context).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+        container.addView(buildRow(heightDp = 48) { row ->
+            row.addView(createKeyButton("Tab", weight = 1f, isSpecial = true, fontSizeSp = 13f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_TAB, "\t")
             })
-            row.addView(createKeyButton("▲", weight = 1f, isSpecial = true) {
-                onKeyTap(currentModifierMask(), HidKeyMap.KEY_UP)
+            row.addView(createKeyButton("Del", weight = 1f, isSpecial = true, fontSizeSp = 13f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_DELETE, null)
             })
-            row.addView(View(context).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+            row.addView(createKeyButton("End", weight = 1f, isSpecial = true, fontSizeSp = 13f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_END, null)
+            })
+            row.addView(createKeyButton("PgDn", weight = 1f, isSpecial = true, fontSizeSp = 13f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_PAGE_DOWN, null)
+            })
+            row.addView(createKeyButton("Caps", weight = 1f, isSpecial = true, fontSizeSp = 13f) {
+                onKeyTap(HidKeyMap.MOD_NONE, HidKeyMap.KEY_CAPS_LOCK, null)
             })
         })
-        // Row 6: Left, Down, Right
-        container.addView(buildRow { row ->
-            row.addView(createKeyButton("◀", weight = 1f, isSpecial = true) {
-                onKeyTap(currentModifierMask(), HidKeyMap.KEY_LEFT)
+        container.addView(buildRow(heightDp = 48) { row ->
+            row.addView(spacer(1f))
+            row.addView(createKeyButton("▲", weight = 1f, isSpecial = true, fontSizeSp = 16f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_UP, null)
             })
-            row.addView(createKeyButton("▼", weight = 1f, isSpecial = true) {
-                onKeyTap(currentModifierMask(), HidKeyMap.KEY_DOWN)
+            row.addView(spacer(1f))
+        })
+        container.addView(buildRow(heightDp = 48) { row ->
+            row.addView(createKeyButton("◀", weight = 1f, isSpecial = true, fontSizeSp = 16f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_LEFT, null)
             })
-            row.addView(createKeyButton("▶", weight = 1f, isSpecial = true) {
-                onKeyTap(currentModifierMask(), HidKeyMap.KEY_RIGHT)
+            row.addView(createKeyButton("▼", weight = 1f, isSpecial = true, fontSizeSp = 16f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_DOWN, null)
+            })
+            row.addView(createKeyButton("▶", weight = 1f, isSpecial = true, fontSizeSp = 16f) {
+                onKeyTap(currentModifierMask(), HidKeyMap.KEY_RIGHT, null)
             })
         })
     }
 
     private fun renderMediaMacros(container: LinearLayout) {
-        // Row 1: Volume Controls
-        container.addView(buildRow { row ->
-            row.addView(createKeyButton("Vol −", weight = 1f, isSpecial = true) {
+        container.addView(buildRow(heightDp = 50) { row ->
+            row.addView(createKeyButton("Vol −", weight = 1f, isSpecial = true, fontSizeSp = 14f) {
                 onConsumerTap(HidKeyMap.MEDIA_VOL_DOWN)
             })
-            row.addView(createKeyButton("Mute", weight = 1f, isSpecial = true) {
+            row.addView(createKeyButton("Mute", weight = 1f, isSpecial = true, fontSizeSp = 14f) {
                 onConsumerTap(HidKeyMap.MEDIA_MUTE)
             })
-            row.addView(createKeyButton("Vol +", weight = 1f, isSpecial = true) {
+            row.addView(createKeyButton("Vol +", weight = 1f, isSpecial = true, fontSizeSp = 14f) {
                 onConsumerTap(HidKeyMap.MEDIA_VOL_UP)
             })
         })
-
-        // Row 2: Playback Controls
-        container.addView(buildRow { row ->
-            row.addView(createKeyButton("⏮ Prev", weight = 1f, isSpecial = true) {
+        container.addView(buildRow(heightDp = 50) { row ->
+            row.addView(createKeyButton("⏮ Prev", weight = 1f, isSpecial = true, fontSizeSp = 14f) {
                 onConsumerTap(HidKeyMap.MEDIA_PREV)
             })
-            row.addView(createKeyButton("⏯ Play/Pause", weight = 1.4f, isSpecial = true) {
+            row.addView(createKeyButton("⏯ Play/Pause", weight = 1.4f, isSpecial = true, fontSizeSp = 14f) {
                 onConsumerTap(HidKeyMap.MEDIA_PLAY_PAUSE)
             })
-            row.addView(createKeyButton("Next ⏭", weight = 1f, isSpecial = true) {
+            row.addView(createKeyButton("Next ⏭", weight = 1f, isSpecial = true, fontSizeSp = 14f) {
                 onConsumerTap(HidKeyMap.MEDIA_NEXT)
             })
         })
-
-        // Row 3: Common Edit Shortcuts
-        container.addView(buildRow { row ->
-            row.addView(createKeyButton("Ctrl+C\nCopy", weight = 1f) {
-                onComboTap(HidKeyMap.MOD_LEFT_CTRL, 0x06) // C
+        container.addView(buildRow(heightDp = 54) { row ->
+            row.addView(createKeyButton("Ctrl+C\nCopy", weight = 1f, fontSizeSp = 12f) {
+                onComboTap(HidKeyMap.MOD_LEFT_CTRL, 0x06, "[Ctrl+C]")
             })
-            row.addView(createKeyButton("Ctrl+V\nPaste", weight = 1f) {
-                onComboTap(HidKeyMap.MOD_LEFT_CTRL, 0x19) // V
+            row.addView(createKeyButton("Ctrl+V\nPaste", weight = 1f, fontSizeSp = 12f) {
+                onComboTap(HidKeyMap.MOD_LEFT_CTRL, 0x19, "[Ctrl+V]")
             })
-            row.addView(createKeyButton("Ctrl+X\nCut", weight = 1f) {
-                onComboTap(HidKeyMap.MOD_LEFT_CTRL, 0x1B) // X
+            row.addView(createKeyButton("Ctrl+X\nCut", weight = 1f, fontSizeSp = 12f) {
+                onComboTap(HidKeyMap.MOD_LEFT_CTRL, 0x1B, "[Ctrl+X]")
             })
-            row.addView(createKeyButton("Ctrl+Z\nUndo", weight = 1f) {
-                onComboTap(HidKeyMap.MOD_LEFT_CTRL, 0x1D) // Z
+            row.addView(createKeyButton("Ctrl+Z\nUndo", weight = 1f, fontSizeSp = 12f) {
+                onComboTap(HidKeyMap.MOD_LEFT_CTRL, 0x1D, "[Ctrl+Z]")
             })
         })
-
-        // Row 4: Window & Selection Shortcuts
-        container.addView(buildRow { row ->
-            row.addView(createKeyButton("Ctrl+A\nSelect All", weight = 1f) {
-                onComboTap(HidKeyMap.MOD_LEFT_CTRL, 0x04) // A
+        container.addView(buildRow(heightDp = 54) { row ->
+            row.addView(createKeyButton("Ctrl+A\nSelect All", weight = 1f, fontSizeSp = 12f) {
+                onComboTap(HidKeyMap.MOD_LEFT_CTRL, 0x04, "[Ctrl+A]")
             })
-            row.addView(createKeyButton("Alt+Tab\nSwitch", weight = 1f) {
-                onComboTap(HidKeyMap.MOD_LEFT_ALT, HidKeyMap.KEY_TAB)
+            row.addView(createKeyButton("Alt+Tab\nSwitch", weight = 1f, fontSizeSp = 12f) {
+                onComboTap(HidKeyMap.MOD_LEFT_ALT, HidKeyMap.KEY_TAB, "[Alt+Tab]")
             })
-            row.addView(createKeyButton("Win+D\nDesktop", weight = 1f) {
-                onComboTap(HidKeyMap.MOD_LEFT_GUI, 0x07) // D
+            row.addView(createKeyButton("Win+D\nDesktop", weight = 1f, fontSizeSp = 12f) {
+                onComboTap(HidKeyMap.MOD_LEFT_GUI, 0x07, "[Win+D]")
             })
-            row.addView(createKeyButton("Alt+F4\nClose", weight = 1f) {
-                onComboTap(HidKeyMap.MOD_LEFT_ALT, HidKeyMap.KEY_F4)
+            row.addView(createKeyButton("Alt+F4\nClose", weight = 1f, fontSizeSp = 12f) {
+                onComboTap(HidKeyMap.MOD_LEFT_ALT, HidKeyMap.KEY_F4, "[Alt+F4]")
             })
         })
-
-        // Row 5: System Shortcuts
-        container.addView(buildRow { row ->
-            row.addView(createKeyButton("Win+L\nLock PC", weight = 1f, isSpecial = true) {
-                onComboTap(HidKeyMap.MOD_LEFT_GUI, 0x0F) // L
+        container.addView(buildRow(heightDp = 54) { row ->
+            row.addView(createKeyButton("Win+L\nLock PC", weight = 1f, isSpecial = true, fontSizeSp = 12f) {
+                onComboTap(HidKeyMap.MOD_LEFT_GUI, 0x0F, "[Win+L]")
             })
-            row.addView(createKeyButton("Ctrl+Shift+Esc\nTask Mgr", weight = 1.3f, isSpecial = true) {
-                onComboTap(HidKeyMap.MOD_LEFT_CTRL or HidKeyMap.MOD_LEFT_SHIFT, HidKeyMap.KEY_ESC)
+            row.addView(createKeyButton("Ctrl+Shift+Esc\nTask Mgr", weight = 1.3f, isSpecial = true, fontSizeSp = 12f) {
+                onComboTap(HidKeyMap.MOD_LEFT_CTRL or HidKeyMap.MOD_LEFT_SHIFT, HidKeyMap.KEY_ESC, "[TaskMgr]")
             })
         })
     }
 
-    private fun buildRow(populate: (LinearLayout) -> Unit): LinearLayout {
+    private fun spacer(weight: Float): View {
+        return View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight)
+        }
+    }
+
+    private fun buildRow(heightDp: Int, populate: (LinearLayout) -> Unit): LinearLayout {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f
+                dp(heightDp)
             ).apply {
                 setMargins(0, dp(3), 0, dp(3))
             }
@@ -371,15 +470,17 @@ class KeyboardBuilder(
         weight: Float,
         isSpecial: Boolean = false,
         isActive: Boolean = false,
+        isAccentAction: Boolean = false,
+        fontSizeSp: Float = 16f,
         onClick: () -> Unit
     ): TextView {
         val normalColor = when {
-            isActive -> ContextCompat.getColor(context, R.color.key_accent)
+            isActive || isAccentAction -> ContextCompat.getColor(context, R.color.key_accent)
             isSpecial -> ContextCompat.getColor(context, R.color.key_special)
             else -> ContextCompat.getColor(context, R.color.key_normal)
         }
         val pressedColor = ContextCompat.getColor(context, R.color.key_pressed)
-        val textColor = if (isActive) {
+        val textColor = if (isActive || isAccentAction) {
             ContextCompat.getColor(context, R.color.bg_dark)
         } else {
             ContextCompat.getColor(context, R.color.text_primary)
@@ -387,7 +488,7 @@ class KeyboardBuilder(
 
         val bg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(8).toFloat()
+            cornerRadius = dp(7).toFloat()
             setColor(normalColor)
             if (isActive) {
                 setStroke(dp(1), Color.WHITE)
@@ -398,7 +499,7 @@ class KeyboardBuilder(
             text = label
             gravity = Gravity.CENTER
             setTextColor(textColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (label.contains("\n")) 12f else 15f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSizeSp)
             isAllCaps = false
             background = bg
             layoutParams = LinearLayout.LayoutParams(

@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg_dark"
     android:orientation="vertical"
-    android:padding="8dp">
+    android:paddingHorizontal="6dp"
+    android:paddingTop="8dp"
+    android:paddingBottom="8dp">
 
     <!-- Top Connection & Status Bar -->
     <LinearLayout
@@ -78,59 +81,108 @@
             app:cornerRadius="8dp" />
     </LinearLayout>
 
-    <!-- Quick Type / Paste Bar -->
+    <!-- Upper Free Space: Live PC Output / Quick Paste Area -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_weight="1"
         android:background="@color/surface_dark"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="10dp"
-        android:paddingVertical="6dp">
+        android:orientation="vertical"
+        android:padding="12dp">
 
-        <EditText
-            android:id="@+id/etQuickText"
-            android:layout_width="0dp"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="SENT TO PC"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnClearLog"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="2dp"
+                android:text="Clear"
+                android:textColor="@color/key_accent"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvTypedPreview"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="6dp"
             android:layout_weight="1"
-            android:background="@android:color/transparent"
-            android:hint="@string/hint_type_text"
-            android:imeOptions="actionSend"
-            android:inputType="textMultiLine"
-            android:maxLines="2"
-            android:paddingVertical="6dp"
+            android:gravity="top|start"
+            android:hint="Tap keys below to type on your computer, or paste text below..."
             android:textColor="@color/text_primary"
             android:textColorHint="@color/text_secondary"
-            android:textSize="14sp" />
+            android:textSize="15sp" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnSendText"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:layout_marginStart="8dp"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:text="@string/btn_send_text"
-            android:textColor="@color/bg_dark"
-            android:textSize="13sp"
-            android:textStyle="bold"
-            app:backgroundTint="@color/key_accent"
-            app:cornerRadius="8dp" />
+        <!-- Quick Type / Paste Bar -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@color/surface_elevated"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="4dp">
+
+            <EditText
+                android:id="@+id/etQuickText"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@android:color/transparent"
+                android:hint="@string/hint_type_text"
+                android:imeOptions="actionSend"
+                android:inputType="textMultiLine"
+                android:maxLines="2"
+                android:paddingVertical="6dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_secondary"
+                android:textSize="14sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSendText"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginStart="8dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="@string/btn_send_text"
+                android:textColor="@color/bg_dark"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                app:backgroundTint="@color/key_accent"
+                app:cornerRadius="8dp" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- Mode Switcher Bar -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="8dp"
         android:orientation="horizontal">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/tabQwerty"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="0dp"
-            android:layout_height="36dp"
+            android:layout_height="34dp"
             android:layout_marginEnd="4dp"
             android:layout_weight="1"
             android:insetTop="0dp"
@@ -144,7 +196,7 @@
             android:id="@+id/tabFnNav"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="0dp"
-            android:layout_height="36dp"
+            android:layout_height="34dp"
             android:layout_marginHorizontal="2dp"
             android:layout_weight="1"
             android:insetTop="0dp"
@@ -158,7 +210,7 @@
             android:id="@+id/tabMedia"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="0dp"
-            android:layout_height="36dp"
+            android:layout_height="34dp"
             android:layout_marginStart="4dp"
             android:layout_weight="1"
             android:insetTop="0dp"
@@ -169,13 +221,12 @@
             app:cornerRadius="8dp" />
     </LinearLayout>
 
-    <!-- Dynamic Keyboard Container -->
+    <!-- Bottom-Anchored Gboard-Proportioned Keyboard Container -->
     <LinearLayout
         android:id="@+id/keyboardContainer"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="6dp"
-        android:layout_weight="1"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
         android:orientation="vertical" />
 
 </LinearLayout>
